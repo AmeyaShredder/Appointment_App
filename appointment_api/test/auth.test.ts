@@ -37,6 +37,8 @@ describe('authentication', () => {
     const withHash = await UserModel.findById(patient.userId).select('+passwordHash');
     expect(withHash?.passwordHash).toMatch(/^\$2[aby]\$/);
     expect(withHash?.passwordHash).not.toContain(patient.password);
+    // Even a document loaded with the hash must not serialise it.
+    expect(JSON.stringify(withHash)).not.toContain('passwordHash');
   });
 
   it('signs up a doctor with a public profile', async () => {
@@ -120,6 +122,17 @@ describe('authentication', () => {
     expect(errorCode(locked)).toBe('TOO_MANY_REQUESTS');
   });
 
+  it('does not let parallel guesses slip past the lock', async () => {
+    const user = await signup(app, 'USER');
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        app.gql(LOGIN, { input: { email: user.email, password: 'wrong-password' } }),
+      ),
+    );
+    expect(results.filter((r) => errorCode(r) === 'UNAUTHENTICATED').length).toBe(3);
+    expect(results.filter((r) => errorCode(r) === 'TOO_MANY_REQUESTS').length).toBe(7);
+  });
+
   it('returns null for me without a token, and an error for a bad one', async () => {
     expect(expectData(await app.gql<{ me: null }>(ME)).me).toBeNull();
     expect(errorCode(await app.gql(ME, {}, 'not-a-real-token'))).toBe('UNAUTHENTICATED');
@@ -129,5 +142,24 @@ describe('authentication', () => {
     const user = await signup(app, 'USER');
     expectData(await app.gql(`mutation { logoutEverywhere }`, {}, user.token));
     expect(errorCode(await app.gql(ME, {}, user.token))).toBe('UNAUTHENTICATED');
+  });
+});
+
+describe('per-IP limit on sign-in and sign-up', () => {
+  let app: TestApp;
+
+  beforeAll(async () => {
+    app = await startTestApp({ AUTH_MAX_PER_IP: '4' });
+  });
+  afterAll(() => app.stop());
+
+  it('applies across different emails', async () => {
+    for (let i = 0; i < 4; i += 1) {
+      const res = await app.gql(LOGIN, {
+        input: { email: `someone${i}@example.com`, password: 'wrong-password' },
+      });
+      expect(errorCode(res)).toBe('UNAUTHENTICATED');
+    }
+    expect(errorCode(await app.gql(SIGNUP, { input: validPatient }))).toBe('TOO_MANY_REQUESTS');
   });
 });

@@ -1,10 +1,10 @@
-import mongoose from 'mongoose';
-import { RateLimiterMemory } from 'rate-limiter-flexible';
+import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { AppError, conflict, isDuplicateKeyError, unauthenticated } from '../lib/errors.js';
 import type { PasswordHasher } from '../lib/password.js';
 import type { TokenService } from '../lib/tokens.js';
+import { inTransaction } from '../lib/transaction.js';
 import { parseInput } from '../lib/validation.js';
 import { DoctorModel, ROLES, UserModel, type UserDocument } from '../models/index.js';
 
@@ -67,26 +67,34 @@ export interface AuthResult {
 
 export class AuthService {
   private readonly loginLimiter: RateLimiterMemory;
+  private readonly ipLimiter: RateLimiterMemory;
 
   constructor(
     private readonly hasher: PasswordHasher,
     private readonly tokens: TokenService,
-    private readonly loginOptions: Config['login'],
+    limits: Config['login'],
+    private readonly doctorApprovalRequired: boolean,
   ) {
     // In-memory, so limits are per instance. Swap for RateLimiterRedis when
     // running more than one replica.
     this.loginLimiter = new RateLimiterMemory({
-      points: loginOptions.maxAttempts,
-      duration: loginOptions.windowSeconds,
+      points: limits.maxAttempts,
+      duration: limits.windowSeconds,
+    });
+    // Hashing is deliberately slow, so cap how much of it one client can cause.
+    this.ipLimiter = new RateLimiterMemory({
+      points: limits.maxPerIp,
+      duration: limits.windowSeconds,
     });
   }
 
-  async signup(input: unknown): Promise<AuthResult> {
+  async signup(input: unknown, clientIp: string): Promise<AuthResult> {
     const data = parseInput(signupSchema, input);
+    await countAttempt(this.ipLimiter, clientIp);
     const passwordHash = await this.hasher.hash(data.password);
 
     try {
-      const user = await mongoose.connection.transaction(async (session) => {
+      const user = await inTransaction(async (session) => {
         const [created] = await UserModel.create(
           [
             {
@@ -101,7 +109,16 @@ export class AuthService {
         );
         if (!created) throw new Error('User insert returned nothing');
         if (data.role === 'DOCTOR' && data.doctorProfile) {
-          await DoctorModel.create([{ userId: created._id, ...data.doctorProfile }], { session });
+          await DoctorModel.create(
+            [
+              {
+                userId: created._id,
+                ...data.doctorProfile,
+                approved: !this.doctorApprovalRequired,
+              },
+            ],
+            { session },
+          );
         }
         return created;
       });
@@ -116,24 +133,14 @@ export class AuthService {
     const { email, password } = parseInput(loginSchema, input);
     const key = `${clientIp}|${email}`;
 
-    const attempts = await this.loginLimiter.get(key);
-    if (attempts && attempts.consumedPoints >= this.loginOptions.maxAttempts) {
-      throw new AppError(
-        'TOO_MANY_REQUESTS',
-        'Too many failed sign-in attempts. Try again later.',
-        {
-          retryAfterSeconds: Math.ceil(attempts.msBeforeNext / 1000),
-        },
-      );
-    }
+    // Count the attempt before checking the password, and refund it on success.
+    // Counting afterwards would let many parallel guesses through at once.
+    await countAttempt(this.ipLimiter, clientIp);
+    await countAttempt(this.loginLimiter, key);
 
     const user = await UserModel.findOne({ email }).select('+passwordHash');
     const valid = await this.hasher.verify(password, user?.passwordHash);
-    if (!user || !valid) {
-      // consume() rejects once the limit is hit; the next call reports it.
-      await this.loginLimiter.consume(key).catch(() => undefined);
-      throw unauthenticated('Invalid email or password');
-    }
+    if (!user || !valid) throw unauthenticated('Invalid email or password');
 
     await this.loginLimiter.delete(key);
     return this.issue(user);
@@ -156,5 +163,16 @@ export class AuthService {
   private issue(user: UserDocument): AuthResult {
     const { token, expiresAt } = this.tokens.issue(user._id.toHexString(), user.tokenVersion);
     return { token, expiresAt, user };
+  }
+}
+
+async function countAttempt(limiter: RateLimiterMemory, key: string): Promise<void> {
+  try {
+    await limiter.consume(key);
+  } catch (rejection) {
+    if (!(rejection instanceof RateLimiterRes)) throw rejection;
+    throw new AppError('TOO_MANY_REQUESTS', 'Too many attempts. Try again later.', {
+      retryAfterSeconds: Math.ceil(rejection.msBeforeNext / 1000),
+    });
   }
 }

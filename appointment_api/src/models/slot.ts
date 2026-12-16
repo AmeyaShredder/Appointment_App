@@ -15,6 +15,8 @@ const slotSchema = new Schema(
 
 // A doctor's own schedule, and the overlap check when creating a slot.
 slotSchema.index({ doctorId: 1, startsAt: 1, _id: 1 });
+// One doctor's available slots: equality on both fields, then time order.
+slotSchema.index({ doctorId: 1, status: 1, startsAt: 1, _id: 1 });
 // Browsing available slots across all doctors.
 slotSchema.index({ status: 1, startsAt: 1, _id: 1 });
 

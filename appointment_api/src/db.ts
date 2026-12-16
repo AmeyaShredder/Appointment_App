@@ -23,6 +23,14 @@ export async function connectDatabase(
   return mongoose;
 }
 
+/**
+ * Waits until every model's indexes exist. Call before accepting traffic: the
+ * unique indexes are what stop duplicate emails and double bookings.
+ */
+export async function ensureIndexes(): Promise<void> {
+  await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
+}
+
 export function isDatabaseReady(): boolean {
   return mongoose.connection.readyState === mongoose.ConnectionStates.connected;
 }

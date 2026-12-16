@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DoctorModel, UserModel } from '../src/models/index.js';
 import {
   CREATE_SLOT,
   createSlot,
@@ -168,4 +169,46 @@ describe('slots', () => {
     if (!id) throw new Error('doctor has no slots');
     return id;
   }
+});
+
+describe('doctor approval', () => {
+  let app: TestApp;
+
+  beforeAll(async () => {
+    app = await startTestApp({ DOCTOR_APPROVAL_REQUIRED: 'true' });
+  });
+  afterAll(() => app.stop());
+
+  it('keeps a new doctor unlisted and unable to publish until approved', async () => {
+    const doctor = await signup(app, 'DOCTOR');
+    const listed = async () =>
+      expectData(
+        await app.gql<{ doctors: { nodes: { id: string }[] }; specializations: string[] }>(
+          '{ doctors { nodes { id } } specializations }',
+        ),
+      );
+    const profile = async () =>
+      expectData(
+        await app.gql<{ myDoctorProfile: { approved: boolean; doctor: { id: string } } }>(
+          '{ myDoctorProfile { approved doctor { id } } }',
+          {},
+          doctor.token,
+        ),
+      ).myDoctorProfile;
+
+    expect((await profile()).approved).toBe(false);
+    expect(await listed()).toEqual({ doctors: { nodes: [] }, specializations: [] });
+    const byId = await app.gql<{ doctor: null }>('query ($id: ID!) { doctor(id: $id) { id } }', {
+      id: (await profile()).doctor.id,
+    });
+    expect(expectData(byId).doctor).toBeNull();
+    expect(errorCode(await app.gql(CREATE_SLOT, slotInput(24), doctor.token))).toBe('FORBIDDEN');
+
+    const user = await UserModel.findOne({ email: doctor.email });
+    await DoctorModel.updateOne({ userId: user?._id }, { $set: { approved: true } });
+
+    expect((await profile()).approved).toBe(true);
+    expect((await listed()).specializations).toEqual(['Cardiology']);
+    expectData(await app.gql(CREATE_SLOT, slotInput(24), doctor.token));
+  });
 });

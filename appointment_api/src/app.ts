@@ -13,11 +13,12 @@ import { pinoHttp } from 'pino-http';
 import type { Config } from './config.js';
 import { isDatabaseReady } from './db.js';
 import { buildContext, type GraphQLContext } from './graphql/context.js';
-import { depthLimit } from './graphql/depthLimit.js';
+import { DEFAULT_LIMITS, MAX_QUERY_TOKENS, queryLimits } from './graphql/queryLimits.js';
 import { resolvers } from './graphql/resolvers.js';
 import { typeDefs } from './graphql/schema.js';
 import type { Logger } from './logger.js';
 import { createServices } from './services/index.js';
+import { serveWebClient } from './static.js';
 
 export interface App {
   app: express.Express;
@@ -42,13 +43,27 @@ export async function createApp(config: Config, logger: Logger): Promise<App> {
         res.setHeader('x-request-id', id);
         return id;
       },
-      autoLogging: { ignore: (req) => req.url === '/healthz' || req.url === '/readyz' },
+      autoLogging: {
+        ignore: (req) => /^\/(healthz|readyz|assets\/.*)$/.test(req.url ?? ''),
+      },
     }),
   );
 
   // The Apollo Sandbox page used in development loads scripts from Apollo's
   // CDN, so the strict default CSP only applies in production.
-  app.use(helmet({ contentSecurityPolicy: config.isProduction ? undefined : false }));
+  app.use(
+    helmet({
+      contentSecurityPolicy: config.isProduction && {
+        directives: {
+          styleSrc: ["'self'"],
+          fontSrc: ["'self'"],
+          // Everything is same-origin, and the host terminates HTTPS. Leaving
+          // this on breaks running the production image on plain localhost.
+          upgradeInsecureRequests: null,
+        },
+      },
+    }),
+  );
 
   /** Liveness: the process is up. */
   app.get('/healthz', (_req, res) => {
@@ -64,8 +79,12 @@ export async function createApp(config: Config, logger: Logger): Promise<App> {
     typeDefs,
     resolvers,
     introspection: config.graphql.introspection,
+    // server.ts owns shutdown. In production Apollo would also handle SIGTERM by
+    // calling stop(), and a second stop() waits for ever.
+    stopOnTerminationSignals: false,
     includeStacktraceInErrorResponses: !config.isProduction,
-    validationRules: [depthLimit(config.graphql.maxDepth)],
+    parseOptions: { maxTokens: MAX_QUERY_TOKENS },
+    validationRules: [queryLimits({ ...DEFAULT_LIMITS, maxDepth: config.graphql.maxDepth })],
     plugins: [
       ApolloServerPluginDrainHttpServer({ httpServer }),
       ...(config.isProduction ? [ApolloServerPluginLandingPageDisabled()] : []),
@@ -107,6 +126,8 @@ export async function createApp(config: Config, logger: Logger): Promise<App> {
     expressMiddleware(apollo, { context: ({ req }) => buildContext(req, services) }),
   );
 
+  if (config.staticDir) serveWebClient(app, config.staticDir);
+
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });
   });
@@ -130,10 +151,12 @@ function operationLogger(logger: Logger): ApolloServerPlugin<GraphQLContext> {
     requestDidStart() {
       const started = performance.now();
       return Promise.resolve({
-        willSendResponse({ request, errors }) {
+        willSendResponse({ request, errors, contextValue }) {
           logger.info(
             {
               operation: request.operationName ?? 'anonymous',
+              // The address rate limits apply to; use it to check TRUST_PROXY is right.
+              clientIp: contextValue.clientIp,
               durationMs: Math.round(performance.now() - started),
               errorCodes: errors?.map((e) => e.extensions.code ?? 'UNKNOWN') ?? [],
             },

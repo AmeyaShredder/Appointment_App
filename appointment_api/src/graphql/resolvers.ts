@@ -23,6 +23,14 @@ export const resolvers = {
     doctor: (_: unknown, args: { id: string }, ctx: GraphQLContext) =>
       ctx.services.doctors.getById(args.id),
 
+    specializations: (_: unknown, __: Args, ctx: GraphQLContext) =>
+      ctx.services.doctors.specializations(),
+
+    myDoctorProfile: async (_: unknown, __: Args, ctx: GraphQLContext) => {
+      const doctor = await ctx.services.doctors.profileOf(requireRole(ctx, 'DOCTOR'));
+      return { doctor, approved: doctor.approved };
+    },
+
     availableSlots: (_: unknown, args: Args, ctx: GraphQLContext) =>
       ctx.services.slots.listAvailable(args),
 
@@ -37,7 +45,7 @@ export const resolvers = {
 
   Mutation: {
     signup: (_: unknown, args: { input: unknown }, ctx: GraphQLContext): Promise<AuthResult> =>
-      ctx.services.auth.signup(args.input),
+      ctx.services.auth.signup(args.input, ctx.clientIp),
 
     login: (_: unknown, args: { input: unknown }, ctx: GraphQLContext): Promise<AuthResult> =>
       ctx.services.auth.login(args.input, ctx.clientIp),

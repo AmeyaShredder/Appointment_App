@@ -1,116 +1,123 @@
 # Appointment App
 
-A GraphQL API for booking doctor appointments. Doctors publish time slots; patients browse doctors, book a slot and cancel if needed.
+Book doctor appointments online. Doctors publish open times; patients find a doctor, book a time, and cancel if plans change.
 
 Originally built as an evaluative/learning task under the Tech Lead at Mindpeers, then rewritten to production standards.
 
-**Stack:** Node.js · TypeScript (strict) · Apollo Server 5 on Express 5 · MongoDB with Mongoose · Zod · Pino · Vitest
+**API:** Node.js, TypeScript (strict), Apollo Server 5 on Express 5, MongoDB with Mongoose, Zod, Pino
+**Web client:** React 19, TypeScript, Vite, TanStack Query
+**Delivery:** one Docker image (the API also serves the web client), GitHub Actions, Render + MongoDB Atlas
 
-> The `frontend/` folder is a placeholder for a React + Vite client that hasn't been built yet.
+## Try it
 
-## Quick start
+Needs Node 22+ and nothing else. Runs the whole app on a temporary in-memory database with made-up sample data:
 
-**With Docker** (API plus MongoDB):
+```bash
+npm --prefix frontend ci && npm --prefix frontend run build
+npm --prefix appointment_api ci && npm --prefix appointment_api run demo
+```
+
+Open http://localhost:4000. The terminal prints a patient login and a doctor login.
+
+**Or with Docker**, which runs the production image and keeps its data between runs:
 
 ```bash
 JWT_SECRET=$(openssl rand -base64 48) docker compose up --build
 ```
 
-**Without Docker for the API** (Node 22+; MongoDB still needs to run somewhere as a replica set):
+## Deploy
+
+The repository includes a [Render](https://render.com) blueprint. Any host that runs a Docker image works too; see [Configuration](#configuration).
+
+1. **Database.** Create a free [MongoDB Atlas](https://www.mongodb.com/atlas) cluster and a database user. Copy the connection string and add a database name after the host: `...mongodb.net/appointments?...`
+2. **Network access.** In Atlas, allow the host's outbound IP addresses (Render lists them under the service's **Connect** menu).
+3. **App.** Get the code onto `main`. In Render choose **New > Blueprint**, pick this repository, and paste the connection string when asked for `MONGODB_URI`. `JWT_SECRET` is generated for you.
+
+After that, every push to `main` deploys once CI passes.
+
+### After the first deploy
+
+- **Check `TRUST_PROXY`.** Rate limits are per client IP, so the app must know how many proxies sit in front of it. Open the site, find a `graphql operation` line in the logs, and compare its `clientIp` with your own public IP. If it shows a proxy's address instead, raise `TRUST_PROXY` by one and check again. Don't set it higher than needed, or clients can fake their address.
+- **Approve doctors.** New doctors stay hidden and can't publish times until you approve them. With the production `MONGODB_URI` and `JWT_SECRET` in `appointment_api/.env`:
+
+  ```bash
+  cd appointment_api
+  npm run doctors                        # who is waiting
+  npm run doctors -- approve <email>
+  ```
+
+Render's free plan stops the app after 15 idle minutes, so the first visit after that takes about a minute.
+
+## Develop
 
 ```bash
-docker compose up -d mongo          # or point MONGODB_URI at MongoDB Atlas
-cd appointment_api
-cp .env.example .env                # then set JWT_SECRET
-npm ci
-npm run dev
+docker compose up -d mongo           # or use an Atlas connection string
+cd appointment_api && cp .env.example .env && npm ci && npm run dev
+cd frontend && npm ci && npm run dev    # in a second terminal
 ```
 
-Open http://localhost:4000/graphql for Apollo Sandbox (development only).
+The client runs at http://localhost:5173 and passes API calls to port 4000. Apollo Sandbox is at http://localhost:4000/graphql (development only).
 
-## Scripts (in `appointment_api/`)
-
-| Command | What it does |
+| In either folder | What it does |
 |---|---|
-| `npm run dev` | Starts the API with reload on save |
-| `npm test` | Runs the integration tests against an in-memory MongoDB replica set |
-| `npm run lint` / `typecheck` / `format:check` | Static checks (all run in CI) |
-| `npm run build` then `npm start` | Production build and run |
-| `npm run db:sync-indexes` | Creates or updates indexes; run on deploy when `MONGO_AUTO_INDEX=false` |
+| `npm test` | API: integration tests on a real in-memory MongoDB replica set. Client: unit tests. |
+| `npm run lint`, `typecheck`, `format:check` | Static checks |
+| `npm run build` | Production build |
+
+CI runs all of these, then builds the Docker image, starts the full stack, and checks that it serves the site and shuts down cleanly.
 
 ## API overview
 
 | Operation | Who | Notes |
 |---|---|---|
-| `signup`, `login` | anyone | Returns a JWT. Doctors sign up with a `doctorProfile`. |
-| `me` | signed in | `null` with no token; an error if the token is bad |
-| `logoutEverywhere` | signed in | Revokes every token issued to the user |
-| `doctors`, `doctor` | anyone | Public profiles only, no contact details |
+| `signup`, `login` | anyone | Return a JWT. Doctors sign up with a `doctorProfile`. |
+| `doctors`, `doctor`, `specializations` | anyone | Approved doctors only; no contact details |
 | `availableSlots` | anyone | Future, unbooked slots, soonest first |
-| `createSlot`, `withdrawSlot`, `mySlots` | doctor | Slots are 10 min to 8 h long, within the next year, and can't overlap |
+| `me`, `logoutEverywhere` | signed in | `logoutEverywhere` revokes every token issued to the user |
+| `myDoctorProfile`, `mySlots`, `createSlot`, `withdrawSlot` | doctor | Slots last 10 min to 8 h, start within a year, and can't overlap |
 | `bookAppointment` | patient | |
 | `cancelAppointment` | patient or doctor on it | Only before it starts |
 | `myAppointments` | signed in | Patients see their bookings; doctors see bookings made with them |
 
-Every list uses cursor pagination: `first` (max 100) and `after: pageInfo.endCursor`.
-
-Errors carry `extensions.code`: `BAD_USER_INPUT` (with per-field `details`), `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT` or `TOO_MANY_REQUESTS`. Unexpected errors are logged and returned as a generic `INTERNAL_SERVER_ERROR`.
-
-Example:
-
-```graphql
-mutation {
-  signup(input: {
-    email: "asha@example.com", password: "a-long-password", name: "Asha",
-    phone: "+919876543210", role: USER
-  }) { token user { id } }
-}
-```
+Lists use cursor pagination: `first` (max 100) and `after: pageInfo.endCursor`. Errors carry `extensions.code`: `BAD_USER_INPUT` (with per-field `details`), `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT` or `TOO_MANY_REQUESTS`.
 
 ## Design notes
 
-**No double booking.** A booking runs in one MongoDB transaction:
+**No double booking.** Booking is one transaction (snapshot reads, majority writes): claim the slot with a conditional update, check the patient is free at that time, insert the appointment. When patients race for a slot, exactly one wins. A partial unique index (one `BOOKED` appointment per slot) backs this up, and the server doesn't accept traffic until its indexes exist.
 
-1. Atomically flip the slot from `AVAILABLE` to `BOOKED`.
-2. Check that the patient has no overlapping appointment.
-3. Insert the appointment.
+**Forced conflicts.** Two transactions can each see "nothing overlaps" and then insert different documents. To prevent that, slot creation first writes to the doctor's document and booking first writes to the patient's, so MongoDB makes one of them retry.
 
-If several patients race for one slot, exactly one wins. The tests fire 6 bookings at once to prove it. A partial unique index (one `BOOKED` appointment per slot) is a second safety net. Slot creation uses the same pattern to stop overlapping slots.
+**Cancelling.** If the patient cancels, the time opens up again. If the doctor cancels, it is withdrawn.
 
-**Cancellation.** If the patient cancels, the slot opens up for others. If the doctor cancels, the slot is withdrawn.
+**Privacy.** Public doctor profiles have no contact fields. Patients' details are visible only to them and to doctors they booked with. Other people's appointments return `NOT_FOUND`, so ids can't be probed.
 
-**Privacy.** The `Doctor` type exposes no email or phone. Patient contact details are only visible to the patient and to doctors they've booked with. Other people's appointments return `NOT_FOUND`, so ids can't be probed.
+**Sign-in.** bcrypt hashes, 1-hour JWTs that can be revoked, equal timing for unknown emails, and limits per IP and per IP + email. Attempts are counted before the password is checked, so parallel guesses can't slip through.
 
-**Auth.**
-- Passwords are hashed with bcrypt (cost 12).
-- JWTs are HS256 with issuer and audience checks and a 1 h default lifetime.
-- Each token carries a version number, so `logoutEverywhere` can revoke tokens.
-- Failed logins are rate-limited per IP and email.
-- Login takes the same time whether or not the email exists.
+**Query limits.** Depth, total fields, top-level fields and document length are capped, and a request can hold only one mutation. Without that, aliases could pack hundreds of password checks into one request. Each fragment is measured once, so nested fragments can't make the check itself slow.
 
-**Hardening.**
-- Helmet security headers and a CORS allowlist.
-- Per-IP rate limit and a 100 kB body limit.
-- Query depth limit; introspection and Sandbox are off in production.
-- Apollo CSRF prevention.
-- Startup fails if any config is missing or invalid.
-
-**Operations.**
-- Structured JSON logs (Pino) with request ids and secrets redacted.
-- `/healthz` (liveness) and `/readyz` (database reachable) endpoints.
-- Graceful shutdown drains in-flight requests.
-- Multi-stage Docker image runs as a non-root user.
-- DataLoader batching avoids N+1 queries.
+**One origin.** The API serves the client, so production needs no CORS and the Content-Security-Policy allows only the app's own files. The token is kept in `localStorage`; that policy is the main defence against a script stealing it.
 
 ## Configuration
 
-See [`appointment_api/.env.example`](appointment_api/.env.example). Required: `MONGODB_URI` and `JWT_SECRET` (32+ characters).
+Set through environment variables and validated at startup; the app refuses to start if any are wrong.
 
-MongoDB must be a **replica set**, because booking uses transactions. MongoDB Atlas always is one, and the compose file starts a single-node one.
+| Variable | Default | |
+|---|---|---|
+| `MONGODB_URI` | required | Must be a replica set, because booking uses transactions. Atlas always is. |
+| `JWT_SECRET` | required | 32+ random characters |
+| `PORT` | `4000` | |
+| `TRUST_PROXY` | `0` | Number of proxies in front of the app |
+| `DOCTOR_APPROVAL_REQUIRED` | `true` | `false` lists new doctors immediately |
+| `JWT_TTL_SECONDS` | `3600` | How long a sign-in lasts |
+| `CORS_ORIGINS` | none | Only for other sites that call the API |
+| `RATE_LIMIT_PER_MINUTE` | `300` | Requests per IP |
+| `AUTH_MAX_PER_IP` | `50` | Sign-ins and sign-ups per IP per window |
+| `LOGIN_MAX_ATTEMPTS`, `LOGIN_WINDOW_SECONDS` | `5`, `900` | Failed sign-ins per IP + email |
+| `MONGO_AUTO_INDEX` | `true` | If `false`, run `npm run db:sync-indexes` on each deploy |
+| `LOG_LEVEL` | `info` | |
 
-## Known limits / next steps
+## Known limits
 
-- Login rate limiting is in memory, so it applies per instance. With several replicas, use `RateLimiterRedis`.
-- Anyone can sign up as a doctor. A real deployment needs doctor verification (an admin approval step).
-- Times are stored and returned in UTC. Showing them in the doctor's or patient's time zone is the client's job.
-- The React frontend.
+- Rate limits are counted in memory, so each running copy of the app counts separately. Move them to Redis before running more than one.
+- No email: no address verification, password reset or appointment reminders.
+- People sign in again after an hour; there are no refresh tokens.

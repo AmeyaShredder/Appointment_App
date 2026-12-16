@@ -119,6 +119,40 @@ describe('appointments', () => {
     );
   });
 
+  it('pages through appointments in either direction', async () => {
+    const dave = await signup(app, 'USER');
+    const ids: string[] = [];
+    for (const hours of [50, 51, 52]) {
+      const slotId = await createSlot(app, doctor.token, hours);
+      ids.push(expectData(await book(slotId, dave.token)).bookAppointment.id);
+    }
+    type Page = {
+      myAppointments: { nodes: { id: string }[]; pageInfo: { endCursor: string | null } };
+    };
+    const read = async (newestFirst: boolean) => {
+      const seen: string[] = [];
+      let after: string | null = null;
+      for (let page = 0; page < 2; page += 1) {
+        const { myAppointments }: Page = expectData(
+          await app.gql<Page>(
+            `query ($after: String, $newestFirst: Boolean) {
+              myAppointments(first: 2, after: $after, newestFirst: $newestFirst) {
+                nodes { id } pageInfo { endCursor }
+              }
+            }`,
+            { after, newestFirst },
+            dave.token,
+          ),
+        );
+        seen.push(...myAppointments.nodes.map((a) => a.id));
+        after = myAppointments.pageInfo.endCursor;
+      }
+      return seen;
+    };
+    expect(await read(false)).toEqual(ids);
+    expect(await read(true)).toEqual([...ids].reverse());
+  });
+
   it('reopens the slot when a patient cancels', async () => {
     const slotId = await createSlot(app, doctor.token, 15);
     const { bookAppointment } = expectData(await book(slotId, alice.token));

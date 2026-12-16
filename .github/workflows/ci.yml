@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   api:
     runs-on: ubuntu-latest
@@ -24,10 +27,42 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
 
-  docker:
+  web:
     runs-on: ubuntu-latest
-    needs: api
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t appointment-api appointment_api
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: appointment_api/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  # Builds the real image and checks that it starts, serves the site, reaches
+  # the database and shuts down cleanly when the host asks it to.
+  image:
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    env:
+      JWT_SECRET: ci-only-secret-that-is-at-least-32-characters
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --wait --wait-timeout 180
+      - run: curl -fsS http://localhost:4000/readyz
+      - run: curl -fsS -H 'accept:text/html' http://localhost:4000/doctors/123 | grep -q '<div id="root">'
+      - name: Shuts down cleanly on SIGTERM
+        run: |
+          docker compose stop app
+          docker compose logs app | grep -q 'Shutdown complete'
+      - if: failure()
+        run: docker compose logs

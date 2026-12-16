@@ -31,19 +31,21 @@ function isObjectIdString(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
 }
 
-/** Keyset cursor over documents ordered by (startsAt ASC, _id ASC). */
+/** Keyset cursor over documents ordered by (startsAt, _id), soonest first unless `newestFirst`. */
 export const timeCursor = {
   encode: (doc: { startsAt: Date; _id: Types.ObjectId }) =>
     encode([doc.startsAt.getTime(), doc._id.toHexString()]),
-  filter(cursor: string | null | undefined): Record<string, unknown> {
+  filter(cursor: string | null | undefined, newestFirst = false): Record<string, unknown> {
     if (!cursor) return {};
     const [time, id] = decode(cursor);
     if (typeof time !== 'number' || !isObjectIdString(id)) throw badInput('after: invalid cursor');
     const startsAt = new Date(time);
     const _id = new Types.ObjectId(id);
-    return { $or: [{ startsAt: { $gt: startsAt } }, { startsAt, _id: { $gt: _id } }] };
+    const beyond = newestFirst ? '$lt' : '$gt';
+    return { $or: [{ startsAt: { [beyond]: startsAt } }, { startsAt, _id: { [beyond]: _id } }] };
   },
   sort: { startsAt: 1, _id: 1 } as const,
+  sortNewestFirst: { startsAt: -1, _id: -1 } as const,
 };
 
 /** Keyset cursor over documents ordered by _id ASC. */

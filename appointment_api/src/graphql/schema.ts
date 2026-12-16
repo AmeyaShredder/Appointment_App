@@ -47,6 +47,13 @@ export const typeDefs = /* GraphQL */ `
     experienceYears: Int!
   }
 
+  "A doctor's own view of their profile"
+  type DoctorProfile {
+    doctor: Doctor!
+    "Until approved, you are not listed and can't create slots"
+    approved: Boolean!
+  }
+
   type Slot {
     id: ID!
     doctor: Doctor!
@@ -124,6 +131,10 @@ export const typeDefs = /* GraphQL */ `
     me: User
     doctors(specialization: String, first: Int = 20, after: String): DoctorConnection!
     doctor(id: ID!): Doctor
+    "Specializations of the listed doctors, A to Z"
+    specializations: [String!]!
+    "DOCTOR only"
+    myDoctorProfile: DoctorProfile!
     "Bookable slots in the future, soonest first"
     availableSlots(
       doctorId: ID
@@ -145,6 +156,7 @@ export const typeDefs = /* GraphQL */ `
       status: AppointmentStatus
       from: DateTime
       to: DateTime
+      newestFirst: Boolean = false
       first: Int = 20
       after: String
     ): AppointmentConnection!

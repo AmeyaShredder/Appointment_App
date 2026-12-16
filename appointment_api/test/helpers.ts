@@ -36,6 +36,8 @@ export async function startTestApp(env: Record<string, string> = {}): Promise<Te
     BCRYPT_ROUNDS: '4',
     LOG_LEVEL: 'silent',
     RATE_LIMIT_PER_MINUTE: '10000',
+    AUTH_MAX_PER_IP: '10000',
+    DOCTOR_APPROVAL_REQUIRED: 'false',
     ...env,
   });
   const logger = createLogger(config);

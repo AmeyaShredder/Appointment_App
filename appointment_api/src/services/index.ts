@@ -19,6 +19,7 @@ export function createServices(config: Config): Services {
       new PasswordHasher(config.bcryptRounds),
       new TokenService(config.jwt),
       config.login,
+      config.doctorApprovalRequired,
     ),
     doctors: new DoctorService(),
     slots: new SlotService(),

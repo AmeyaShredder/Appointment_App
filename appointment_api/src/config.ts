@@ -19,6 +19,9 @@ const envSchema = z.object({
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(300),
   LOGIN_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(5),
   LOGIN_WINDOW_SECONDS: z.coerce.number().int().min(1).default(900),
+  AUTH_MAX_PER_IP: z.coerce.number().int().min(1).default(50),
+  DOCTOR_APPROVAL_REQUIRED: booleanString.default(true),
+  STATIC_DIR: z.string().min(1).optional(),
 });
 
 export interface Config {
@@ -34,7 +37,17 @@ export interface Config {
   logLevel: string;
   graphql: { introspection: boolean; maxDepth: number };
   rateLimitPerMinute: number;
-  login: { maxAttempts: number; windowSeconds: number };
+  login: {
+    /** Failed sign-ins allowed per IP and email within the window. */
+    maxAttempts: number;
+    windowSeconds: number;
+    /** Sign-ins and sign-ups allowed per IP within the window, for any email. */
+    maxPerIp: number;
+  };
+  /** New doctors can't publish slots until approved with `npm run doctors`. */
+  doctorApprovalRequired: boolean;
+  /** Folder with the built web client, when this server should also serve it. */
+  staticDir?: string | undefined;
 }
 
 /** Parses and validates environment variables. Throws a readable error listing every problem. */
@@ -73,6 +86,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       maxDepth: e.GRAPHQL_MAX_DEPTH,
     },
     rateLimitPerMinute: e.RATE_LIMIT_PER_MINUTE,
-    login: { maxAttempts: e.LOGIN_MAX_ATTEMPTS, windowSeconds: e.LOGIN_WINDOW_SECONDS },
+    login: {
+      maxAttempts: e.LOGIN_MAX_ATTEMPTS,
+      windowSeconds: e.LOGIN_WINDOW_SECONDS,
+      maxPerIp: e.AUTH_MAX_PER_IP,
+    },
+    doctorApprovalRequired: e.DOCTOR_APPROVAL_REQUIRED,
+    staticDir: e.STATIC_DIR,
   };
 }

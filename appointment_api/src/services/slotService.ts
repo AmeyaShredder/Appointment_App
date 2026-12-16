@@ -1,7 +1,7 @@
-import mongoose from 'mongoose';
 import { z } from 'zod';
-import { conflict, notFound } from '../lib/errors.js';
+import { conflict, forbidden, notFound } from '../lib/errors.js';
 import { pageArgsSchema, timeCursor, toPage, type Page } from '../lib/pagination.js';
+import { inTransaction } from '../lib/transaction.js';
 import { parseInput, toObjectId } from '../lib/validation.js';
 import {
   DoctorModel,
@@ -51,9 +51,10 @@ function timeRange(from?: Date | null, to?: Date | null): Record<string, Date> {
 
 export class SlotService {
   async create(doctor: DoctorDocument, input: unknown): Promise<SlotDocument> {
+    if (!doctor.approved) throw forbidden('Your doctor account is waiting for approval');
     const { startsAt, endsAt } = parseInput(createSchema, input);
 
-    return mongoose.connection.transaction(async (session) => {
+    return inTransaction(async (session) => {
       // Touch the doctor document first: concurrent transactions creating
       // slots for the same doctor now write-conflict instead of both passing
       // the overlap check below.

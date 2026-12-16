@@ -27,6 +27,14 @@ const userSchema = new Schema(
   { timestamps: true },
 );
 
+// Signing in loads the hash; make sure serialising that document can't expose it.
+userSchema.set('toJSON', {
+  transform: (_doc, ret) => {
+    Reflect.deleteProperty(ret, 'passwordHash');
+    return ret;
+  },
+});
+
 export type User = InferSchemaType<typeof userSchema> & { role: Role };
 export type UserDocument = HydratedDocument<User>;
 export const UserModel = model<User>('User', userSchema);

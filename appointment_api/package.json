@@ -17,7 +17,9 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:sync-indexes": "tsx --env-file-if-exists=.env src/scripts/syncIndexes.ts"
+    "db:sync-indexes": "tsx --env-file-if-exists=.env src/scripts/syncIndexes.ts",
+    "doctors": "tsx --env-file-if-exists=.env src/scripts/doctors.ts",
+    "demo": "tsx test/demo.ts"
   },
   "dependencies": {
     "@apollo/server": "^5.5.1",
@@ -45,7 +47,7 @@
     "@types/node": "^26.6.6",
     "@types/supertest": "^7.2.1",
     "eslint": "^10.14.0",
-    "mongodb-memory-server": "^11.3.0",
+    "mongodb-memory-server": "^12.0.0",
     "pino-pretty": "^13.2.0",
     "prettier": "^3.9.10",
     "supertest": "^7.3.1",
@@ -53,5 +55,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.72.1",
     "vitest": "^5.1.0"
+  },
+  "overrides": {
+    "@graphql-tools/utils": ">=12.0.2 <13"
   }
 }

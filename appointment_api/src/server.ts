@@ -1,9 +1,10 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
-import { connectDatabase, disconnectDatabase } from './db.js';
+import { connectDatabase, disconnectDatabase, ensureIndexes } from './db.js';
 import { createLogger } from './logger.js';
 
-const SHUTDOWN_TIMEOUT_MS = 10_000;
+// Below the 10 seconds Docker waits before killing the process.
+const SHUTDOWN_TIMEOUT_MS = 8_000;
 
 async function main(): Promise<void> {
   let config;
@@ -17,8 +18,12 @@ async function main(): Promise<void> {
   const logger = createLogger(config);
   await connectDatabase(config, logger);
   const { httpServer, apollo } = await createApp(config, logger);
+  if (config.mongoAutoIndex) await ensureIndexes();
 
-  await new Promise<void>((resolve) => httpServer.listen(config.port, resolve));
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once('error', reject);
+    httpServer.listen(config.port, resolve);
+  });
   logger.info(
     { port: config.port, env: config.env },
     `API ready at http://localhost:${config.port}/graphql`,
@@ -58,4 +63,7 @@ async function main(): Promise<void> {
   });
 }
 
-void main();
+main().catch((error: unknown) => {
+  console.error('Failed to start:', error instanceof Error ? error.message : error);
+  process.exit(1);
+});

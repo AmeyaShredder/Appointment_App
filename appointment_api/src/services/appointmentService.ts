@@ -1,7 +1,7 @@
-import mongoose from 'mongoose';
 import { z } from 'zod';
 import { conflict, isDuplicateKeyError, notFound } from '../lib/errors.js';
 import { pageArgsSchema, timeCursor, toPage, type Page } from '../lib/pagination.js';
+import { inTransaction } from '../lib/transaction.js';
 import { parseInput, toObjectId } from '../lib/validation.js';
 import {
   APPOINTMENT_STATUSES,
@@ -17,6 +17,7 @@ const listSchema = pageArgsSchema.extend({
   status: z.enum(APPOINTMENT_STATUSES).nullish(),
   from: z.date().nullish(),
   to: z.date().nullish(),
+  newestFirst: z.boolean().nullish(),
 });
 
 const reasonSchema = z.string().trim().max(500).nullish();
@@ -26,7 +27,7 @@ export class AppointmentService {
     const id = toObjectId(slotId, 'slotId');
 
     try {
-      return await mongoose.connection.transaction(async (session) => {
+      return await inTransaction(async (session) => {
         const now = new Date();
 
         // Claim the slot atomically. If two patients race for the same slot,
@@ -109,20 +110,22 @@ export class AppointmentService {
       throw conflict('Appointments that have already started cannot be cancelled');
     }
 
-    return mongoose.connection.transaction(async (session) => {
+    return inTransaction(async (session) => {
+      const now = new Date();
       const updated = await AppointmentModel.findOneAndUpdate(
-        { _id: id, status: 'BOOKED' },
+        { _id: id, status: 'BOOKED', startsAt: { $gt: now } },
         {
           $set: {
             status: 'CANCELLED',
-            cancelledAt: new Date(),
+            cancelledAt: now,
             cancelledBy: user.role,
             ...(cancellationReason ? { cancellationReason } : {}),
           },
         },
         { returnDocument: 'after', session },
       );
-      if (!updated) throw conflict('This appointment is already cancelled');
+      // It changed after the friendly checks above: cancelled by the other side, or started.
+      if (!updated) throw conflict('This appointment can no longer be cancelled');
 
       await SlotModel.updateOne(
         { _id: updated.slotId, status: 'BOOKED' },
@@ -135,7 +138,7 @@ export class AppointmentService {
 
   /** Patients see the appointments they booked; doctors see the ones booked with them. */
   async listFor(user: UserDocument, args: unknown): Promise<Page<AppointmentDocument>> {
-    const { first, after, status, from, to } = parseInput(listSchema, args);
+    const { first, after, status, from, to, newestFirst } = parseInput(listSchema, args);
 
     let owner: Record<string, unknown>;
     if (user.role === 'USER') {
@@ -151,9 +154,9 @@ export class AppointmentService {
       ...owner,
       ...(status ? { status } : {}),
       ...(Object.keys(range).length ? { startsAt: range } : {}),
-      ...timeCursor.filter(after),
+      ...timeCursor.filter(after, newestFirst ?? false),
     })
-      .sort(timeCursor.sort)
+      .sort(newestFirst ? timeCursor.sortNewestFirst : timeCursor.sort)
       .limit(first + 1);
     return toPage(docs, first, timeCursor.encode);
   }

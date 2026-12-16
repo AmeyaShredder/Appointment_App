@@ -10,6 +10,8 @@ export function createLogger(config: Pick<Config, 'logLevel' | 'env'>): Logger {
         'req.headers.cookie',
         'password',
         '*.password',
+        'passwordHash',
+        '*.passwordHash',
         'variables.input.password',
       ],
       censor: '[redacted]',
