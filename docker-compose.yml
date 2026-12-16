@@ -1,0 +1,38 @@
+# Local stack: MongoDB (single-node replica set, needed for transactions) + the app
+# at http://localhost:4000.
+#   JWT_SECRET=$(openssl rand -base64 48) docker compose up --build
+services:
+  mongo:
+    image: mongo:8
+    command: ['--replSet', 'rs0', '--bind_ip_all']
+    ports: ['127.0.0.1:27017:27017'] # No password, so never expose it beyond this machine.
+    volumes: ['mongo-data:/data/db']
+    healthcheck:
+      # Initiates the replica set on first start; healthy once it accepts writes.
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }) } quit(db.hello().isWritablePrimary ? 0 : 1)"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+
+  app:
+    build: .
+    ports: ['4000:4000']
+    environment:
+      NODE_ENV: production
+      MONGODB_URI: mongodb://mongo:27017/appointments?directConnection=true
+      JWT_SECRET: ${JWT_SECRET:-} # Required: the app won't start without 32+ characters.
+      DOCTOR_APPROVAL_REQUIRED: ${DOCTOR_APPROVAL_REQUIRED:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  mongo-data:

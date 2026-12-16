@@ -1,0 +1,465 @@
+/* An appointment card from a clinic's front desk: white card, ruled lines, ballpoint-blue ink. */
+:root {
+  color-scheme: light;
+  --desk: #f3f6fb;
+  --card: #ffffff;
+  --ink: #16233f;
+  --ink-soft: #55617b;
+  --rule: #cfd8e8;
+  --edge: #77849d;
+  --pen: #2148c7;
+  --pen-dark: #17359a;
+  --pen-wash: #e7edfd;
+  --ok: #17643f;
+  --ok-wash: #e3f3ea;
+  --stop: #a82c18;
+  --stop-dark: #842110;
+  --stop-wash: #fcebe7;
+  font-family: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--desk);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+ul {
+  list-style: none;
+}
+h1 {
+  font-size: clamp(2rem, 1.6rem + 1.8vw, 2.75rem);
+  line-height: 1.1;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+h2 {
+  font-size: 1.375rem;
+  line-height: 1.25;
+}
+h3 {
+  font-size: 1.0625rem;
+}
+a {
+  color: var(--pen);
+  text-underline-offset: 0.18em;
+}
+:focus-visible {
+  outline: 3px solid var(--pen);
+  outline-offset: 2px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 1;
+  padding: 0.5rem 1rem;
+  background: var(--card);
+}
+.skip:focus {
+  top: 1rem;
+}
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 2rem;
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 1rem 1.25rem;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.2rem;
+  font-weight: 750;
+  color: var(--ink);
+  text-decoration: none;
+}
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.4rem;
+}
+nav a {
+  padding: 0.55rem 0;
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+nav a:hover {
+  border-color: var(--edge);
+}
+nav a.active {
+  border-color: var(--pen);
+  color: var(--pen);
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 5rem;
+}
+main:focus {
+  outline: none;
+}
+main > h2 {
+  margin-top: 1.25rem;
+}
+.narrow {
+  display: grid;
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 27rem;
+}
+.muted {
+  color: var(--ink-soft);
+}
+.lead {
+  margin-top: 0.4rem;
+  font-size: 1.2rem;
+}
+.empty {
+  padding: 1.5rem 0;
+  border-block: 1px solid var(--rule);
+}
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1.25rem 2rem;
+}
+
+/* Forms */
+form {
+  display: grid;
+  gap: 1.1rem;
+}
+.field {
+  display: grid;
+  align-content: start;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.field label,
+legend {
+  font-weight: 650;
+}
+input:not([type='radio']),
+select,
+textarea {
+  width: 100%;
+  min-height: 2.85rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+input[aria-invalid='true'] {
+  border-color: var(--stop);
+  box-shadow: inset 0 0 0 1px var(--stop);
+}
+.field-hint {
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+.field-error {
+  font-size: 0.95rem;
+  color: var(--stop);
+}
+.choice {
+  display: flex;
+  gap: 1.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choice legend {
+  padding: 0;
+  margin-bottom: 0.3rem;
+}
+.choice label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+}
+.choice input {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--pen);
+}
+.button,
+.button-quiet {
+  min-height: 2.85rem;
+  padding: 0.5rem 1.15rem;
+  border-radius: 6px;
+  font-weight: 650;
+}
+.button {
+  color: #fff;
+  background: var(--pen);
+  border: 1px solid var(--pen);
+}
+.button:hover:enabled {
+  background: var(--pen-dark);
+}
+.button-danger {
+  background: var(--stop);
+  border-color: var(--stop);
+}
+.button-danger:hover:enabled {
+  background: var(--stop-dark);
+}
+.button-quiet {
+  color: var(--pen);
+  background: transparent;
+  border: 1px solid var(--edge);
+}
+.button-quiet:hover:enabled {
+  background: var(--pen-wash);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+.load-more {
+  justify-self: start;
+}
+.notice {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  padding: 0.8rem 1rem;
+  border-radius: 6px;
+  background: var(--pen-wash);
+}
+.notice-success {
+  background: var(--ok-wash);
+  color: var(--ok);
+}
+.notice-error {
+  background: var(--stop-wash);
+  color: var(--stop);
+}
+
+/* Doctors: one ruled list, like a directory board */
+.doctor-list {
+  border-top: 1px solid var(--rule);
+}
+.doctor-list a {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1.2fr auto;
+  align-items: baseline;
+  gap: 0.15rem 1.5rem;
+  padding: 1.1rem 0.5rem;
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--rule);
+}
+.doctor-list a:hover {
+  background: var(--card);
+}
+.doctor-name {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.doctor-cta {
+  color: var(--pen);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+/* Open times */
+.day {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+}
+.times {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.75rem, 1fr));
+  gap: 0.6rem;
+}
+.time {
+  width: 100%;
+  min-height: 2.85rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--pen);
+  background: var(--card);
+  border: 1px solid var(--pen);
+  border-radius: 6px;
+}
+.time:hover:enabled {
+  color: #fff;
+  background: var(--pen);
+}
+
+/* Appointment cards */
+.cards {
+  display: grid;
+  gap: 0.9rem;
+}
+.card {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding: 1rem 1.25rem 1rem 0;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.card-date {
+  display: grid;
+  justify-items: center;
+  line-height: 1.15;
+  color: var(--pen);
+  border-right: 1px solid var(--rule);
+}
+.card-date strong {
+  font-size: 2.5rem;
+  line-height: 1;
+  font-weight: 750;
+}
+.card-body {
+  overflow-wrap: anywhere;
+}
+.card-time {
+  font-variant-numeric: tabular-nums;
+}
+.card-who {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.card-contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+.card-cancelled {
+  background: transparent;
+}
+.card-cancelled .card-date {
+  color: var(--ink-soft);
+}
+.card-cancelled .card-time {
+  text-decoration: line-through;
+}
+.card-status {
+  color: var(--stop);
+}
+
+/* Doctor's schedule */
+.add-times {
+  padding: 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.add-times-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 1rem;
+}
+.ledger li {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  min-height: 3.75rem;
+  border-top: 1px solid var(--rule);
+  font-variant-numeric: tabular-nums;
+}
+.ledger li a {
+  justify-self: start;
+  font-weight: 650;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.6rem 1.5rem;
+  overflow-wrap: anywhere;
+}
+.details dt {
+  color: var(--ink-soft);
+}
+
+dialog {
+  width: min(27rem, calc(100vw - 2rem));
+  padding: 1.5rem;
+  color: inherit;
+  background: var(--card);
+  border: 0;
+  border-radius: 10px;
+}
+dialog[open] {
+  display: grid;
+  gap: 1rem;
+}
+dialog::backdrop {
+  background: rgb(22 35 63 / 0.55);
+}
+
+@media (max-width: 40rem) {
+  main {
+    padding-top: 1rem;
+  }
+  .page-head .field {
+    width: 100%;
+  }
+  .doctor-list a {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card {
+    grid-template-columns: 4.75rem minmax(0, 1fr);
+  }
+  .card > button {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .ledger li {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+}
